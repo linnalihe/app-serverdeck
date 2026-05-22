@@ -114,6 +114,11 @@ app.post('/api/run', auth, async (req, res) => {
   let execCmd = command;
   if (target.startsWith('container:')) {
     const containerName = target.slice('container:'.length);
+    const { stdout } = await execAsync('docker ps --format "{{.Names}}"', { timeout: 10000 }).catch(() => ({ stdout: '' }));
+    const knownContainers = stdout.trim().split('\n').filter(Boolean);
+    if (!knownContainers.includes(containerName)) {
+      return res.status(400).json({ error: 'Unknown container' });
+    }
     const escaped = command.replace(/'/g, "'\\''");
     execCmd = `docker exec ${containerName} sh -c '${escaped}'`;
   }
