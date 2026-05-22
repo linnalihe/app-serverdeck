@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="auth-token" content="__AUTH_TOKEN__">
+  <title>ServerDeck</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    :root {
+      --bg: #f3f4f6;
+      --card: #fff;
+      --border: #e5e7eb;
+      --text: #111827;
+      --muted: #6b7280;
+      --primary: #2563eb;
+      --primary-h: #1d4ed8;
+      --danger: #dc2626;
+      --danger-h: #b91c1c;
+      --gray: #4b5563;
+      --target: #0284c7;
+      --target-h: #0369a1;
+      --ok-bg: #f0fdf4; --ok-text: #166534;
+      --err-bg: #fef2f2; --err-text: #991b1b;
+      --run-bg: #f8fafc; --run-text: #374151;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      font-size: 15px;
+    }
+
+    header {
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      padding: 0 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 56px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
+    }
+
+    header h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.3px; }
+
+    main {
+      max-width: 680px;
+      margin: 0 auto;
+      padding: 20px 16px 60px;
+    }
+
+    /* Cards */
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 16px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+      transition: border-color 0.2s;
+    }
+    .card.running { border-color: var(--primary); }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .card-name { font-weight: 600; flex: 1; min-width: 0; }
+
+    .card-actions { display: flex; gap: 8px; flex-shrink: 0; }
+
+    .card-command {
+      margin-top: 10px;
+      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      font-size: 13px;
+      color: var(--gray);
+      background: var(--bg);
+      border-radius: 4px;
+      padding: 8px 10px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    .dollar { color: var(--muted); user-select: none; margin-right: 4px; }
+
+    .picker-row {
+      margin-top: 10px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .run-on-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
+
+    .output-area {
+      margin-top: 10px;
+      padding: 10px;
+      border-radius: 4px;
+      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 120px;
+      overflow-y: auto;
+      line-height: 1.5;
+    }
+    .output-area.running { background: var(--run-bg); color: var(--run-text); }
+    .output-area.success { background: var(--ok-bg); color: var(--ok-text); }
+    .output-area.failure { background: var(--err-bg); color: var(--err-text); }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-height: 44px;
+      padding: 8px 16px;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      font-weight: 500;
+      font-family: inherit;
+      transition: background 0.15s;
+      white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .btn-run { background: var(--primary); color: #fff; }
+    .btn-run:hover:not(:disabled) { background: var(--primary-h); }
+
+    .btn-edit { background: var(--bg); color: var(--gray); border: 1px solid var(--border); }
+    .btn-edit:hover { background: var(--border); }
+
+    .btn-delete { background: var(--bg); color: var(--danger); border: 1px solid var(--border); }
+    .btn-delete:hover { background: #fee2e2; }
+
+    .btn-target { background: var(--target); color: #fff; }
+    .btn-target:hover { background: var(--target-h); }
+
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-h); }
+
+    .btn-secondary { background: var(--bg); color: var(--gray); border: 1px solid var(--border); }
+    .btn-secondary:hover { background: var(--border); }
+
+    .btn-danger { background: var(--danger); color: #fff; }
+    .btn-danger:hover { background: var(--danger-h); }
+
+    .btn-outline {
+      background: transparent;
+      color: var(--gray);
+      border: 1px solid var(--border);
+      min-height: 36px;
+      padding: 6px 12px;
+      font-size: 13px;
+    }
+    .btn-outline:hover { background: var(--bg); }
+
+    #add-btn {
+      width: 100%;
+      margin-top: 4px;
+      background: var(--card);
+      color: var(--primary);
+      border: 1px dashed var(--primary);
+    }
+    #add-btn:hover { background: #eff6ff; }
+
+    #history-toggle {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--gray);
+      padding: 6px 14px;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 14px;
+      font-family: inherit;
+      min-height: 36px;
+    }
+    #history-toggle:hover { background: var(--bg); }
+    #history-toggle.active { background: var(--primary); color: #fff; border-color: var(--primary); }
+
+    /* History */
+    .history-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 24px 0 12px;
+    }
+    .history-header h2 { font-size: 15px; font-weight: 600; }
+
+    .history-entry {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      margin-bottom: 8px;
+    }
+
+    .history-meta {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      font-size: 13px;
+    }
+
+    .history-icon { font-weight: 700; }
+    .history-icon.ok { color: #16a34a; }
+    .history-icon.fail { color: var(--danger); }
+    .history-name { font-weight: 600; }
+    .history-target, .history-time { color: var(--muted); }
+
+    .history-output {
+      margin-top: 8px;
+      padding: 8px 10px;
+      border-radius: 4px;
+      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      font-size: 12px;
+      white-space: pre-wrap;
+      word-break: break-all;
+      max-height: 70px;
+      overflow-y: auto;
+    }
+    .history-output.ok { background: var(--ok-bg); color: var(--ok-text); }
+    .history-output.fail { background: var(--err-bg); color: var(--err-text); }
+
+    .empty-state {
+      color: var(--muted);
+      text-align: center;
+      padding: 32px 0;
+      font-size: 14px;
+    }
+
+    /* Modals */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,0.4);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      z-index: 100;
+      padding: 16px;
+    }
+
+    .modal {
+      background: var(--card);
+      border-radius: 12px;
+      padding: 24px;
+      width: 100%;
+      max-width: 440px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.15);
+    }
+
+    .modal h2 { font-size: 17px; font-weight: 700; margin-bottom: 20px; }
+    .modal p { margin-bottom: 20px; color: var(--muted); }
+
+    .modal label {
+      display: block;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--gray);
+      margin-top: 14px;
+      margin-bottom: 4px;
+    }
+    .modal label:first-of-type { margin-top: 0; }
+
+    .modal input, .modal textarea {
+      width: 100%;
+      padding: 10px 12px;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      font-size: 14px;
+      font-family: inherit;
+      background: #fff;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s;
+    }
+    .modal input:focus, .modal textarea:focus { border-color: var(--primary); }
+
+    .modal textarea {
+      font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
+      font-size: 13px;
+      min-height: 90px;
+      resize: vertical;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      margin-top: 20px;
+    }
+
+    .auth-error {
+      max-width: 400px;
+      margin: 80px auto;
+      text-align: center;
+      color: var(--err-text);
+      background: var(--err-bg);
+      border-radius: 8px;
+      padding: 24px;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>ServerDeck</h1>
+  <button id="history-toggle">History</button>
+</header>
+
+<main>
+  <div id="snippet-list"></div>
+  <button id="add-btn" class="btn">+ Add command</button>
+
+  <div id="history-panel" style="display:none">
+    <div class="history-header">
+      <h2>History</h2>
+      <button id="clear-history-btn" class="btn btn-outline">Clear</button>
+    </div>
+    <div id="history-list"></div>
+  </div>
+</main>
+
+<!-- Add / Edit Modal -->
+<div id="snippet-modal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <h2 id="modal-title">Add command</h2>
+    <label for="modal-name">Name</label>
+    <input type="text" id="modal-name" placeholder="e.g. Kill port 3000" autocomplete="off">
+    <label for="modal-command">Command</label>
+    <textarea id="modal-command" placeholder="e.g. lsof -ti :3000 | xargs kill"></textarea>
+    <div class="modal-actions">
+      <button id="modal-cancel" class="btn btn-secondary">Cancel</button>
+      <button id="modal-save" class="btn btn-primary">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Delete Confirm Modal -->
+<div id="delete-modal" class="modal-overlay" style="display:none">
+  <div class="modal">
+    <h2>Delete command?</h2>
+    <p>This cannot be undone.</p>
+    <div class="modal-actions">
+      <button id="delete-cancel" class="btn btn-secondary">Cancel</button>
+      <button id="delete-confirm" class="btn btn-danger">Delete</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  let snippets = [];
+  let containers = [];
+  let logs = [];
+  let historyVisible = false;
+  let activePickerId = null;
+  let editingId = null;
+  let pendingDeleteId = null;
+
+  const token = document.querySelector('meta[name="auth-token"]').content;
+
+  async function api(method, path, body) {
+    const opts = { method, headers: { 'x-auth-token': token } };
+    if (body !== undefined) {
+      opts.headers['Content-Type'] = 'application/json';
+      opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(path, opts);
+    if (res.status === 401) {
+      document.body.innerHTML = '<div class="auth-error">Unauthorized. Check your AUTH_TOKEN.</div>';
+      throw new Error('Unauthorized');
+    }
+    return res.json();
+  }
+
+  async function init() {
+    const [s, c, l] = await Promise.all([
+      api('GET', '/api/snippets'),
+      api('GET', '/api/containers'),
+      api('GET', '/api/logs?limit=200'),
+    ]);
+    snippets = Array.isArray(s) ? s : [];
+    containers = (c && c.containers) ? c.containers : [];
+    logs = Array.isArray(l) ? l : [];
+    renderSnippets();
+  }
+
+  function renderSnippets() {
+    const list = document.getElementById('snippet-list');
+    list.innerHTML = '';
+    if (!snippets.length) {
+      list.innerHTML = '<p class="empty-state">No commands yet. Add one to get started.</p>';
+      return;
+    }
+    snippets.forEach(s => list.appendChild(makeCard(s)));
+  }
+
+  function makeCard(snippet) {
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.dataset.id = snippet.id;
+
+    const cmd = snippet.command.length > 80
+      ? snippet.command.slice(0, 80) + '...'
+      : snippet.command;
+
+    card.innerHTML = `
+      <div class="card-header">
+        <span class="card-name">${esc(snippet.name)}</span>
+        <div class="card-actions">
+          <button class="btn btn-run">Run</button>
+          <button class="btn btn-edit">Edit</button>
+          <button class="btn btn-delete">Delete</button>
+        </div>
+      </div>
+      <div class="card-command"><span class="dollar">$</span>${esc(cmd)}</div>
+      <div class="picker-row" style="display:none"></div>
+      <div class="output-area" style="display:none"></div>
+    `;
+
+    card.querySelector('.btn-run').onclick = () => togglePicker(card, snippet.id);
+    card.querySelector('.btn-edit').onclick = () => openModal(snippet);
+    card.querySelector('.btn-delete').onclick = () => confirmDelete(snippet.id);
+    return card;
+  }
+
+  function getCard(id) {
+    return document.querySelector(`.card[data-id="${id}"]`);
+  }
+
+  function togglePicker(card, id) {
+    if (activePickerId === id) { closePicker(); return; }
+    closePicker();
+    activePickerId = id;
+
+    const picker = card.querySelector('.picker-row');
+    picker.style.display = 'flex';
+    picker.innerHTML = '<span class="run-on-label">Run on:</span>';
+
+    ['server', ...containers.map(c => `container:${c}`)].forEach(target => {
+      const btn = document.createElement('button');
+      btn.className = 'btn btn-target';
+      btn.textContent = target.startsWith('container:') ? target.slice(10) : 'Server';
+      btn.onclick = () => runCommand(id, target);
+      picker.appendChild(btn);
+    });
+  }
+
+  function closePicker() {
+    if (activePickerId !== null) {
+      const card = getCard(activePickerId);
+      if (card) card.querySelector('.picker-row').style.display = 'none';
+      activePickerId = null;
+    }
+  }
+
+  async function runCommand(snippetId, target) {
+    closePicker();
+    const card = getCard(snippetId);
+    const runBtn = card.querySelector('.btn-run');
+    const outputDiv = card.querySelector('.output-area');
+    const targetLabel = target.startsWith('container:') ? `container: ${target.slice(10)}` : 'server';
+
+    runBtn.disabled = true;
+    runBtn.textContent = '...';
+    card.classList.add('running');
+    outputDiv.style.display = 'block';
+    outputDiv.className = 'output-area running';
+    outputDiv.textContent = `Running on ${targetLabel}...`;
+
+    try {
+      const res = await api('POST', '/api/run', { snippetId, target });
+      outputDiv.textContent = res.output || '(no output)';
+      outputDiv.className = `output-area ${res.ok ? 'success' : 'failure'}`;
+      const updatedLogs = await api('GET', '/api/logs?limit=200');
+      logs = Array.isArray(updatedLogs) ? updatedLogs : logs;
+      if (historyVisible) renderHistory();
+    } catch (e) {
+      if (e.message !== 'Unauthorized') {
+        outputDiv.textContent = 'Request failed';
+        outputDiv.className = 'output-area failure';
+      }
+    } finally {
+      runBtn.disabled = false;
+      runBtn.textContent = 'Run';
+      card.classList.remove('running');
+    }
+  }
+
+  // --- Modal ---
+
+  function openModal(snippet = null) {
+    editingId = snippet ? snippet.id : null;
+    document.getElementById('modal-title').textContent = snippet ? 'Edit command' : 'Add command';
+    document.getElementById('modal-name').value = snippet ? snippet.name : '';
+    document.getElementById('modal-command').value = snippet ? snippet.command : '';
+    document.getElementById('snippet-modal').style.display = 'flex';
+    setTimeout(() => document.getElementById('modal-name').focus(), 50);
+  }
+
+  function closeModal() {
+    document.getElementById('snippet-modal').style.display = 'none';
+    editingId = null;
+  }
+
+  async function saveSnippet() {
+    const name = document.getElementById('modal-name').value.trim();
+    const command = document.getElementById('modal-command').value.trim();
+    if (!name || !command) return;
+    const btn = document.getElementById('modal-save');
+    btn.disabled = true;
+    try {
+      if (editingId !== null) {
+        const updated = await api('PUT', `/api/snippets/${editingId}`, { name, command });
+        snippets = snippets.map(s => s.id === editingId ? updated : s);
+      } else {
+        const created = await api('POST', '/api/snippets', { name, command });
+        snippets.push(created);
+      }
+      closeModal();
+      renderSnippets();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // --- Delete ---
+
+  function confirmDelete(id) {
+    pendingDeleteId = id;
+    document.getElementById('delete-modal').style.display = 'flex';
+  }
+
+  async function deleteSnippet() {
+    if (pendingDeleteId === null) return;
+    const btn = document.getElementById('delete-confirm');
+    btn.disabled = true;
+    try {
+      await api('DELETE', `/api/snippets/${pendingDeleteId}`);
+      snippets = snippets.filter(s => s.id !== pendingDeleteId);
+      document.getElementById('delete-modal').style.display = 'none';
+      pendingDeleteId = null;
+      renderSnippets();
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // --- History ---
+
+  function toggleHistory() {
+    historyVisible = !historyVisible;
+    document.getElementById('history-panel').style.display = historyVisible ? 'block' : 'none';
+    document.getElementById('history-toggle').classList.toggle('active', historyVisible);
+    if (historyVisible) renderHistory();
+  }
+
+  function renderHistory() {
+    const list = document.getElementById('history-list');
+    list.innerHTML = '';
+    if (!logs.length) {
+      list.innerHTML = '<p class="empty-state">No history yet.</p>';
+      return;
+    }
+    logs.forEach(entry => {
+      const div = document.createElement('div');
+      div.className = 'history-entry';
+      const targetLabel = entry.target.startsWith('container:')
+        ? `container: ${entry.target.slice(10)}`
+        : 'server';
+      const time = new Date(entry.time).toLocaleTimeString('en-US', {
+        hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit',
+      });
+      const name = entry.snippetName || (entry.command ? entry.command.slice(0, 40) : 'Unknown');
+      div.innerHTML = `
+        <div class="history-meta">
+          <span class="history-icon ${entry.ok ? 'ok' : 'fail'}">${entry.ok ? '✓' : '✗'}</span>
+          <span class="history-name">${esc(name)}</span>
+          <span class="history-target">${esc(targetLabel)}</span>
+          <span class="history-time">${time}</span>
+        </div>
+        <div class="history-output ${entry.ok ? 'ok' : 'fail'}">${esc(entry.output || '(no output)')}</div>
+      `;
+      list.appendChild(div);
+    });
+  }
+
+  async function clearHistory() {
+    await api('DELETE', '/api/logs');
+    logs = [];
+    renderHistory();
+  }
+
+  function esc(s) {
+    return String(s)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  // --- Event listeners ---
+
+  document.getElementById('add-btn').onclick = () => openModal();
+  document.getElementById('history-toggle').onclick = toggleHistory;
+  document.getElementById('modal-cancel').onclick = closeModal;
+  document.getElementById('modal-save').onclick = saveSnippet;
+  document.getElementById('delete-cancel').onclick = () => {
+    document.getElementById('delete-modal').style.display = 'none';
+    pendingDeleteId = null;
+  };
+  document.getElementById('delete-confirm').onclick = deleteSnippet;
+  document.getElementById('clear-history-btn').onclick = clearHistory;
+  document.getElementById('snippet-modal').onclick = e => {
+    if (e.target === e.currentTarget) closeModal();
+  };
+  document.getElementById('delete-modal').onclick = e => {
+    if (e.target === e.currentTarget) {
+      e.currentTarget.style.display = 'none';
+      pendingDeleteId = null;
+    }
+  };
+  document.getElementById('modal-name').addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); document.getElementById('modal-command').focus(); }
+  });
+  document.getElementById('modal-command').addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveSnippet();
+  });
+
+  init();
+</script>
+</body>
+</html>
