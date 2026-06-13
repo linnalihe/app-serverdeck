@@ -3,11 +3,17 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <!-- The auth token is injected here by server.js at request time (replaces __AUTH_TOKEN__).
+       The frontend reads it from this meta tag so it never needs to be hardcoded. -->
   <meta name="auth-token" content="__AUTH_TOKEN__">
   <title>ServerDeck</title>
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
 
+    /* --- Design tokens ---
+       All colours and semantic values are defined here so they can be changed
+       in one place. The palette uses a blue primary, red danger, and sky-blue
+       for target (container) buttons to visually distinguish them from run/edit. */
     :root {
       --bg: #f3f4f6;
       --card: #fff;
@@ -34,6 +40,7 @@
       font-size: 15px;
     }
 
+    /* Sticky header so the History toggle is always reachable on long snippet lists. */
     header {
       background: #fff;
       border-bottom: 1px solid var(--border);
@@ -55,7 +62,9 @@
       padding: 20px 16px 60px;
     }
 
-    /* Cards */
+    /* --- Snippet cards ---
+       Each snippet gets a card. The .running class adds a blue border while a
+       command is in flight so the user knows something is happening. */
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -79,6 +88,7 @@
 
     .card-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
+    /* Command preview — truncated via CSS (overflow hidden + ellipsis) for long commands. */
     .card-command {
       margin-top: 10px;
       font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace;
@@ -92,8 +102,10 @@
       white-space: nowrap;
     }
 
+    /* The $ prefix is non-selectable so copying the command doesn't include it. */
     .dollar { color: var(--muted); user-select: none; margin-right: 4px; }
 
+    /* Target picker row — shown below the command preview when Run is clicked. */
     .picker-row {
       margin-top: 10px;
       display: flex;
@@ -104,6 +116,7 @@
 
     .run-on-label { font-size: 13px; color: var(--muted); white-space: nowrap; }
 
+    /* Output area — colour-coded: grey while running, green on success, red on failure. */
     .output-area {
       margin-top: 10px;
       padding: 10px;
@@ -120,7 +133,8 @@
     .output-area.success { background: var(--ok-bg); color: var(--ok-text); }
     .output-area.failure { background: var(--err-bg); color: var(--err-text); }
 
-    /* Buttons */
+    /* --- Buttons ---
+       min-height: 44px satisfies Apple/WCAG minimum tap-target size for mobile. */
     .btn {
       display: inline-flex;
       align-items: center;
@@ -147,6 +161,7 @@
     .btn-delete { background: var(--bg); color: var(--danger); border: 1px solid var(--border); }
     .btn-delete:hover { background: #fee2e2; }
 
+    /* btn-target is the sky-blue used for server/container target buttons in the picker. */
     .btn-target { background: var(--target); color: #fff; }
     .btn-target:hover { background: var(--target-h); }
 
@@ -169,6 +184,7 @@
     }
     .btn-outline:hover { background: var(--bg); }
 
+    /* "Add command" button spans full width with a dashed border to look like a drop zone. */
     #add-btn {
       width: 100%;
       margin-top: 4px;
@@ -178,6 +194,7 @@
     }
     #add-btn:hover { background: #eff6ff; }
 
+    /* History toggle turns solid-blue when the panel is open (.active class). */
     #history-toggle {
       background: transparent;
       border: 1px solid var(--border);
@@ -192,7 +209,7 @@
     #history-toggle:hover { background: var(--bg); }
     #history-toggle.active { background: var(--primary); color: #fff; border-color: var(--primary); }
 
-    /* History */
+    /* --- History panel --- */
     .history-header {
       display: flex;
       align-items: center;
@@ -244,7 +261,9 @@
       font-size: 14px;
     }
 
-    /* Modals */
+    /* --- Modals ---
+       Semi-transparent overlay covers the full viewport. The modal box is
+       centred with flexbox. Clicking the overlay (not the box) closes the modal. */
     .modal-overlay {
       position: fixed;
       inset: 0;
@@ -306,6 +325,7 @@
       margin-top: 20px;
     }
 
+    /* Full-page auth error shown if the token is wrong or expired. */
     .auth-error {
       max-width: 400px;
       margin: 80px auto;
@@ -325,9 +345,11 @@
 </header>
 
 <main>
+  <!-- Snippet cards are rendered here by renderSnippets(). -->
   <div id="snippet-list"></div>
   <button id="add-btn" class="btn">+ Add command</button>
 
+  <!-- History panel — hidden by default, toggled via the header button. -->
   <div id="history-panel" style="display:none">
     <div class="history-header">
       <h2>History</h2>
@@ -337,7 +359,7 @@
   </div>
 </main>
 
-<!-- Add / Edit Modal -->
+<!-- Add / Edit Modal — reused for both create and edit; modal-title changes accordingly. -->
 <div id="snippet-modal" class="modal-overlay" style="display:none">
   <div class="modal">
     <h2 id="modal-title">Add command</h2>
@@ -352,7 +374,7 @@
   </div>
 </div>
 
-<!-- Delete Confirm Modal -->
+<!-- Delete Confirm Modal — prevents accidental deletes with a two-step confirm. -->
 <div id="delete-modal" class="modal-overlay" style="display:none">
   <div class="modal">
     <h2>Delete command?</h2>
@@ -365,16 +387,23 @@
 </div>
 
 <script>
-  let snippets = [];
-  let containers = [];
-  let logs = [];
+  // --- App state ---
+  // All mutable state lives here at module scope. There is no framework —
+  // re-renders are triggered manually by calling render* functions.
+  let snippets = [];       // Full list of snippets from the server
+  let containers = [];     // Names of currently running Docker containers
+  let logs = [];           // Execution history (newest first)
   let historyVisible = false;
-  let activePickerId = null;
-  let editingId = null;
-  let pendingDeleteId = null;
+  let activePickerId = null;   // ID of the snippet whose target picker is open (at most one)
+  let editingId = null;        // ID of the snippet being edited, or null when creating
+  let pendingDeleteId = null;  // ID of the snippet awaiting delete confirmation
 
+  // Read the auth token from the meta tag injected by server.js.
   const token = document.querySelector('meta[name="auth-token"]').content;
 
+  // --- API helper ---
+  // Wraps fetch with auth headers and JSON parsing.
+  // On 401, replaces the page with an error message so the user knows to check their token.
   async function api(method, path, body) {
     const opts = { method, headers: { 'x-auth-token': token } };
     if (body !== undefined) {
@@ -389,6 +418,9 @@
     return res.json();
   }
 
+  // --- Initialisation ---
+  // Fetches snippets, containers, and the full log in parallel on page load.
+  // The container list determines what target buttons appear in the picker.
   async function init() {
     const [s, c, l] = await Promise.all([
       api('GET', '/api/snippets'),
@@ -401,6 +433,9 @@
     renderSnippets();
   }
 
+  // --- Snippet list rendering ---
+  // Replaces the entire snippet list. Simple full re-render — the list is
+  // short enough that diffing isn't needed.
   function renderSnippets() {
     const list = document.getElementById('snippet-list');
     list.innerHTML = '';
@@ -411,6 +446,8 @@
     snippets.forEach(s => list.appendChild(makeCard(s)));
   }
 
+  // Builds a single snippet card DOM element.
+  // The command preview is truncated to 80 chars here (also truncated in CSS via ellipsis).
   function makeCard(snippet) {
     const card = document.createElement('div');
     card.className = 'card';
@@ -444,6 +481,9 @@
     return document.querySelector(`.card[data-id="${id}"]`);
   }
 
+  // --- Target picker ---
+  // Shown inline below the command preview after clicking Run.
+  // Only one picker is open at a time — opening a new one closes the previous.
   function togglePicker(card, id) {
     if (activePickerId === id) { closePicker(); return; }
     closePicker();
@@ -453,6 +493,7 @@
     picker.style.display = 'flex';
     picker.innerHTML = '<span class="run-on-label">Run on:</span>';
 
+    // Always include "Server" (the host) plus one button per running container.
     ['server', ...containers.map(c => `container:${c}`)].forEach(target => {
       const btn = document.createElement('button');
       btn.className = 'btn btn-target';
@@ -470,6 +511,9 @@
     }
   }
 
+  // --- Command execution ---
+  // Sends the run request, shows inline output, and refreshes the log.
+  // The Run button is disabled for the duration to prevent double-submits.
   async function runCommand(snippetId, target) {
     closePicker();
     const card = getCard(snippetId);
@@ -488,6 +532,7 @@
       const res = await api('POST', '/api/run', { snippetId, target });
       outputDiv.textContent = res.output || '(no output)';
       outputDiv.className = `output-area ${res.ok ? 'success' : 'failure'}`;
+      // Refresh the log so the history panel reflects the new run immediately.
       const updatedLogs = await api('GET', '/api/logs?limit=200');
       logs = Array.isArray(updatedLogs) ? updatedLogs : logs;
       if (historyVisible) renderHistory();
@@ -503,14 +548,15 @@
     }
   }
 
-  // --- Modal ---
-
+  // --- Add / Edit Modal ---
+  // The same modal handles both create (editingId = null) and edit (editingId = id).
   function openModal(snippet = null) {
     editingId = snippet ? snippet.id : null;
     document.getElementById('modal-title').textContent = snippet ? 'Edit command' : 'Add command';
     document.getElementById('modal-name').value = snippet ? snippet.name : '';
     document.getElementById('modal-command').value = snippet ? snippet.command : '';
     document.getElementById('snippet-modal').style.display = 'flex';
+    // Small delay so the modal is visible before stealing focus (avoids scroll-jump on iOS).
     setTimeout(() => document.getElementById('modal-name').focus(), 50);
   }
 
@@ -519,6 +565,7 @@
     editingId = null;
   }
 
+  // Saves the snippet: PUT if editing an existing one, POST if creating a new one.
   async function saveSnippet() {
     const name = document.getElementById('modal-name').value.trim();
     const command = document.getElementById('modal-command').value.trim();
@@ -540,8 +587,9 @@
     }
   }
 
-  // --- Delete ---
-
+  // --- Delete confirmation ---
+  // Stores the pending ID then shows the confirm modal.
+  // The actual DELETE call only fires after the user clicks the danger button.
   function confirmDelete(id) {
     pendingDeleteId = id;
     document.getElementById('delete-modal').style.display = 'flex';
@@ -562,8 +610,9 @@
     }
   }
 
-  // --- History ---
-
+  // --- History panel ---
+  // Toggled by the header button. Renders the in-memory `logs` array —
+  // no extra fetch needed unless a command just ran (handled in runCommand).
   function toggleHistory() {
     historyVisible = !historyVisible;
     document.getElementById('history-panel').style.display = historyVisible ? 'block' : 'none';
@@ -587,6 +636,7 @@
       const time = new Date(entry.time).toLocaleTimeString('en-US', {
         hour12: false, hour: '2-digit', minute: '2-digit', second: '2-digit',
       });
+      // Fall back to the raw command (truncated) if there's no snippet name (ad-hoc run).
       const name = entry.snippetName || (entry.command ? entry.command.slice(0, 40) : 'Unknown');
       div.innerHTML = `
         <div class="history-meta">
@@ -607,6 +657,9 @@
     renderHistory();
   }
 
+  // --- XSS escape ---
+  // All user-supplied text (snippet names, commands, output) is passed through
+  // esc() before being injected into innerHTML to prevent XSS.
   function esc(s) {
     return String(s)
       .replace(/&/g, '&amp;')
@@ -616,7 +669,8 @@
   }
 
   // --- Event listeners ---
-
+  // Wired once at startup. Modal overlays close when you click outside the box
+  // (the overlay itself, not a child element).
   document.getElementById('add-btn').onclick = () => openModal();
   document.getElementById('history-toggle').onclick = toggleHistory;
   document.getElementById('modal-cancel').onclick = closeModal;
@@ -636,9 +690,11 @@
       pendingDeleteId = null;
     }
   };
+  // Enter in the Name field moves focus to the Command field.
   document.getElementById('modal-name').addEventListener('keydown', e => {
     if (e.key === 'Enter') { e.preventDefault(); document.getElementById('modal-command').focus(); }
   });
+  // Ctrl/Cmd+Enter in the Command field submits the form.
   document.getElementById('modal-command').addEventListener('keydown', e => {
     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) saveSnippet();
   });
